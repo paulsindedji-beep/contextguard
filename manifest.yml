@@ -1,0 +1,106 @@
+modules:
+  jira:globalPage:
+    - key: contextguard-page
+      resource: main
+      resolver:
+        function: resolver-fn
+      render: native
+      title: ContextGuard
+  trigger:
+    - key: product-events
+      function: on-event
+      events:
+        - avi:jira:created:issue
+        - avi:jira:updated:issue
+        - avi:jira:deleted:issue
+        - avi:jira:created:issuelink
+        - avi:jira:deleted:issuelink
+        - avi:confluence:created:page
+        - avi:confluence:updated:page
+  consumer:
+    - key: ingest-consumer
+      queue: contextguard-ingest
+      resolver:
+        function: consumer-fn
+        method: event-listener
+  rovo:agent:
+    - key: contextguard-agent
+      name: ContextGuard
+      description: Scores cascading delivery risk across Jira and Confluence and
+        proposes mitigations.
+      prompt: resource:agent-resource;prompts/contextguard.txt
+      conversationStarters:
+        - What does a delay in PAY-101 put at risk?
+        - What does PAY-105 depend on?
+        - Give me a mitigation plan for PAY-102
+      actions:
+        - impact-analysis
+        - dependency-extraction
+        - mitigation-plan
+  action:
+    - key: impact-analysis
+      name: Impact Analysis
+      function: impact-fn
+      actionVerb: GET
+      description: Computes a weighted downstream risk score, critical paths and
+        cascading blockages for a Jira work item.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: The Jira work item key, for example PAY-101.
+    - key: dependency-extraction
+      name: Dependency Extraction
+      function: extract-fn
+      actionVerb: GET
+      description: Extracts upstream and downstream dependencies of a work item from
+        issue links, description text, Confluence mentions and Teamwork Graph.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: The Jira work item key, for example PAY-101.
+    - key: mitigation-plan
+      name: Mitigation Plan Generation
+      function: plan-fn
+      actionVerb: GET
+      description: Generates a prioritised mitigation plan for a work item based on
+        its impact analysis.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: The Jira work item key, for example PAY-101.
+  function:
+    - key: resolver-fn
+      handler: resolver.handler
+    - key: consumer-fn
+      handler: index.onQueueMessage
+    - key: on-event
+      handler: index.onProductEvent
+    - key: impact-fn
+      handler: index.impactAnalysis
+    - key: extract-fn
+      handler: index.dependencyExtraction
+    - key: plan-fn
+      handler: index.mitigationPlan
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+  - key: agent-resource
+    path: resource/agent
+permissions:
+  scopes:
+    - read:confluence-content.summary
+    - storage:app
+    - read:jira-work
+    - read:page:confluence
+    - read:graph:issue:jira
+    - read:graph:page:confluence
+app:
+  runtime:
+    name: nodejs22.x
+  id: ari:cloud:ecosystem::app/f08454f5-c240-47de-aa29-5e5b2fc8a730
